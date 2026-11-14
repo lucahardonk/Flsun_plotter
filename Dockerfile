@@ -10,6 +10,9 @@ RUN npm run build
 FROM python:3.11-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 DATA_DIR=/app/data FRONTEND_DIST=/app/frontend/dist PORT=3000
 WORKDIR /app
+# poppler-utils: PDF → immagine (pdf2image) · potrace: vettorizzazione bitmap → SVG
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils potrace \
+    && rm -rf /var/lib/apt/lists/*
 COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install -r /app/backend/requirements.txt
 COPY backend/ /app/backend/

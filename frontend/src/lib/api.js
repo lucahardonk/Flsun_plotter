@@ -31,6 +31,33 @@ export const api = {
   resetJob: () => req('POST', '/job/reset'),
 }
 
+/** POST multipart (FormData): stessa gestione errori di req(). */
+async function postForm(url, fd, signal) {
+  const r = await fetch(`/api${url}`, { method: 'POST', body: fd, signal })
+  const ct = r.headers.get('content-type') || ''
+  const data = ct.includes('json') ? await r.json() : await r.text()
+  if (!r.ok) throw new Error(data?.detail || data || `HTTP ${r.status}`)
+  return data
+}
+
+const imageForm = (file, params) => {
+  const fd = new FormData()
+  fd.append('file', file)
+  fd.append('params', JSON.stringify(params))
+  return fd
+}
+
+/** Processa immagine con i filtri → { preview (PNG base64), width_px, height_px }. */
+api.processImage = (file, params, signal) => postForm('/image/process', imageForm(file, params), signal)
+
+/** Filtri + potrace → { svg, width_mm, height_mm, paths_count }. Una dimensione vuota = mantiene le proporzioni. */
+api.vectorizeImage = (file, params, targetWidthMm, targetHeightMm) => {
+  const fd = imageForm(file, params)
+  if (targetWidthMm) fd.append('target_width_mm', targetWidthMm)
+  if (targetHeightMm) fd.append('target_height_mm', targetHeightMm)
+  return postForm('/image/vectorize', fd)
+}
+
 export function downloadText(text, filename) {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))

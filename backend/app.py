@@ -13,12 +13,15 @@ from pathlib import Path
 from typing import Any, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+import image_proc
 
 log = logging.getLogger("plottercam")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -467,6 +470,38 @@ async def job_reset():
 async def export_gcode(body: JobBody):
     name = NAME_RE.sub("_", body.name).strip("_") or "plottercam"
     return PlainTextResponse(body.gcode, headers={"Content-Disposition": f'attachment; filename="{name}.gcode"'})
+
+
+# ---- import immagine (PNG/JPG/BMP/TIFF/PDF → filtri → potrace → SVG)
+async def _filtered(file: UploadFile, params: Optional[str], max_px: int):
+    data = await file.read()
+    p = image_proc.parse_params(params)
+
+    def work():
+        src = image_proc.load_image(data, file.filename or "", file.content_type or "")
+        return src.size, image_proc.apply_filters(image_proc.limit_size(src, max_px), p), p
+    return await run_in_threadpool(work)
+
+
+@app.post("/api/image/process")
+async def image_process(file: UploadFile = File(...), params: Optional[str] = Form(None)):
+    """Anteprima dei filtri: PNG base64 (lato max 1000 px)."""
+    orig, img, _ = await _filtered(file, params, image_proc.PREVIEW_MAX_PX)
+    b64 = await run_in_threadpool(image_proc.to_png_b64, img)
+    return {"preview": b64, "width_px": img.width, "height_px": img.height,
+            "orig_width_px": orig[0], "orig_height_px": orig[1]}
+
+
+@app.post("/api/image/vectorize")
+async def image_vectorize(file: UploadFile = File(...), params: Optional[str] = Form(None),
+                          target_width_mm: Optional[str] = Form(None), target_height_mm: Optional[str] = Form(None)):
+    """Filtri + potrace → SVG con width/height in mm (una dimensione mancante = aspect ratio)."""
+    _, img, p = await _filtered(file, params, image_proc.VECTOR_MAX_PX)
+    w_mm, h_mm = image_proc.target_size(img.width, img.height, target_width_mm, target_height_mm)
+    out = await run_in_threadpool(image_proc.vectorize, img, w_mm, h_mm, p["turdsize"])
+    log.info("vettorizzato %s: %dx%d px → %.1fx%.1f mm, %d path", file.filename, img.width, img.height,
+             w_mm, h_mm, out["paths_count"])
+    return out
 
 
 # ---- frontend statico (SPA)
