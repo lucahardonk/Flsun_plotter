@@ -32,7 +32,7 @@ SETTINGS_FILE = DATA_DIR / "settings.json"
 PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "sheet_z": -4.777,        # Z (assoluta, dopo G28) in cui la penna tocca il foglio
+    "sheet_z": 0.0,           # Z in cui la penna tocca il foglio (HOME_PLOTTER imposta già Z=0 sul foglio)
     "pen_up": 3.0,            # alzata penna sopra al foglio (mm)
     "pen_down_extra": 0.0,    # pressione extra sotto lo zero foglio (mm)
     "feed_draw": 600,         # mm/min durante il disegno
@@ -49,6 +49,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "resume_cmd": "RESUME_BASE",  # RESUME del printer.cfg richiede il sensore filamento: si usa RESUME_BASE
     "grid": 1.0,
     "snap": True,
+    "osnap": True,            # snap agli oggetti (estremi, punti medi, centri)
 }
 
 NAME_RE = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -110,6 +111,7 @@ class Job:
         self.total = 0
         self.sent = 0
         self.filename = None
+        self.layer_ids: list[str] = []
         self.error = None
         self.started = None
         self.task: Optional[asyncio.Task] = None
@@ -118,10 +120,46 @@ class Job:
 
     def info(self) -> dict:
         return {"state": self.state, "mode": self.mode, "total": self.total, "sent": self.sent,
-                "filename": self.filename, "error": self.error, "started": self.started}
+                "filename": self.filename, "error": self.error, "started": self.started,
+                "layer_ids": self.layer_ids}
 
 
 job = Job()
+
+
+LAYER_MARK_RE = re.compile(r"^;\s*-+\s*layer:.*\[id=([^\]]+)\]")
+END_MARK_RE = re.compile(r"^;\s*-+\s*fine")
+
+
+def filter_gcode_layers(text: str, layer_ids: Optional[list[str]]) -> str:
+    """Mantiene solo le sezioni dei layer richiesti (marcatori `; ---- layer: nome [id=...]`).
+
+    Intestazione (G21/G90/G28/penna su) e chiusura (`; ---- fine`, penna su) restano sempre.
+    Lista vuota/assente -> G-code invariato (tutti i layer).
+    """
+    if not layer_ids:
+        return text
+    wanted = set(layer_ids)
+    out: list[str] = []
+    current: Optional[str] = None   # None = intestazione/chiusura
+    found: set[str] = set()
+    marks = 0
+    for line in text.splitlines():
+        m = LAYER_MARK_RE.match(line.strip())
+        if m:
+            marks += 1
+            current = m.group(1)
+            if current in wanted:
+                found.add(current)
+        elif END_MARK_RE.match(line.strip()):
+            current = None
+        if current is None or current in wanted:
+            out.append(line)
+    if marks == 0:
+        return text  # G-code senza marcatori (es. già filtrato o esterno): invariato
+    if not found:
+        raise HTTPException(400, "Nessuno dei layer richiesti è presente nel G-code")
+    return "\n".join(out) + "\n"
 
 
 def gcode_lines(text: str) -> list[str]:
@@ -202,6 +240,7 @@ class JobBody(BaseModel):
     gcode: str
     name: str = "plottercam"
     mode: Optional[str] = None
+    layer_ids: Optional[list[str]] = None  # vuoto/assente = tutti i layer
 
 
 @app.get("/api/health")
@@ -363,16 +402,20 @@ async def job_start(body: JobBody):
         raise HTTPException(409, "Un job è già in esecuzione")
     s = load_settings()
     mode = body.mode or s.get("send_mode", "upload")
-    lines = gcode_lines(body.gcode)
+    if mode not in ("upload", "stream"):
+        raise HTTPException(400, "mode deve essere 'upload' o 'stream'")
+    gcode = filter_gcode_layers(body.gcode, body.layer_ids)
+    lines = gcode_lines(gcode)
     if not lines:
         raise HTTPException(400, "G-code vuoto")
     job.reset()
+    job.layer_ids = list(body.layer_ids or [])
     job.mode, job.total, job.started, job.state = mode, len(lines), time.time(), "running"
     if mode == "upload":
         name = NAME_RE.sub("_", body.name).strip("_") or "plottercam"
         fname = f"plottercam/{name}_{time.strftime('%Y%m%d_%H%M%S')}.gcode"
         try:
-            files = {"file": (fname.split("/")[-1], body.gcode.encode(), "application/octet-stream")}
+            files = {"file": (fname.split("/")[-1], gcode.encode(), "application/octet-stream")}
             await mr.post("/server/files/upload", files=files, data={"root": "gcodes", "path": "plottercam"},
                           timeout=60)
             await mr.post("/printer/print/start", params={"filename": fname})

@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react'
-import { Play, Square, Eye, AlertTriangle, PlayCircle } from 'lucide-react'
+import { useEffect } from 'react'
+import { Play, Square, Eye, AlertTriangle, PlayCircle, ListChecks } from 'lucide-react'
 import { useStore } from '../store'
 import { api } from '../lib/api'
 import { fmtTime } from '../lib/gcode'
 import { Btn } from './ui'
+import { runLayers } from '../lib/jobRunner'
 
 export default function JobPanel({ plan, status }) {
-  const { preview, setPreview, projectName, notify, settings } = useStore()
-  const [job, setJob] = useState(null)
+  const { preview, setPreview, notify, settings, job, setJob, layerSel, layers, setLayerSel } = useStore()
+  const sel = layerSel.filter((id) => layers.some((l) => l.id === id))
 
   const active = job && ['running', 'paused'].includes(job.state)
   useEffect(() => {
@@ -22,12 +23,8 @@ export default function JobPanel({ plan, status }) {
   const ready = status?.klippy_state === 'ready'
   const homedNeeded = !settings.home_before && !(status?.homed_axes || '').includes('xyz')
 
-  const start = async () => {
-    if (!plan?.paths.length) return notify('Niente da disegnare', 'warn')
-    const warn = s.outOfReach ? `\n⚠ ${s.outOfReach} tratti escono dall'area raggiungibile (raggio ${settings.print_radius} mm)!` : ''
-    if (!confirm(`Inviare "${projectName}" alla FLSUN?\n${s.paths} tratti · ${(s.drawLen / 1000).toFixed(2)} m · ~${fmtTime(s.estSec)}\nPenna giù Z=${s.zDown.toFixed(3)} · su Z=${s.zUp.toFixed(3)}${warn}`)) return
-    try { setJob(await api.startJob(plan.gcode, projectName)); notify('Disegno avviato', 'ok') } catch (e) { notify(e.message, 'error') }
-  }
+  const startAll = () => runLayers(null)
+  const startSel = () => runLayers(sel)
   const stop = async () => { try { setJob(await api.stopJob()); notify('Stop inviato') } catch (e) { notify(e.message, 'error') } }
   const resume = async () => { try { setJob(await api.resumeJob()) } catch (e) { notify(e.message, 'error') } }
 
@@ -69,9 +66,17 @@ export default function JobPanel({ plan, status }) {
       <div className="grid grid-cols-2 gap-1.5">
         {job?.state === 'paused'
           ? <Btn variant="primary" onClick={resume}><PlayCircle size={15} /> Riprendi</Btn>
-          : <Btn variant="primary" disabled={!ready || active || !plan?.paths.length} onClick={start}><Play size={15} /> Invia & Disegna</Btn>}
+          : <Btn variant="primary" disabled={!ready || active || !plan?.paths.length} onClick={startAll} title="Invia tutti i layer visibili"><Play size={15} /> Invia tutti i layer</Btn>}
         <Btn variant="danger" disabled={!active} onClick={stop}><Square size={14} /> Stop</Btn>
       </div>
+      <div className="flex items-center gap-1.5">
+        <Btn className="flex-1 text-xs" disabled={!ready || active || !sel.length} onClick={startSel}
+          title="Spunta i layer nel pannello Layer (checkbox) e inviali insieme">
+          <ListChecks size={14} /> Invia layer selezionati ({sel.length})
+        </Btn>
+        {sel.length > 0 && <button className="text-[11px] text-gray-500 hover:text-gray-300" onClick={() => setLayerSel([])}>deseleziona</button>}
+      </div>
+      <p className="text-[10px] text-gray-500">▶ accanto a un layer = esegue solo quel layer.</p>
       {job && ['done', 'cancelled', 'error'].includes(job.state) && (
         <button className="w-full text-[11px] text-gray-500 hover:text-gray-300" onClick={async () => setJob(await api.resetJob())}>azzera stato job</button>
       )}

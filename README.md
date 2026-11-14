@@ -50,23 +50,42 @@ cd plotter/frontend && npm install && npm run dev     # → :5174
   Se Klipper è in errore compaiono i pulsanti **Firmware restart** e **Restart**.
 - **Homing** (`G28`), **Centro** foglio, **Penna su/giù**, **Motori off** (`M84`), **Emergenza** (`M112`).
 - **Jog XY** (0,1 / 1 / 10 / 50 mm) e **jog Z** (0,01 / 0,1 / 1 / 10 mm).
-- **Zero foglio**: abbassa la penna col jog Z finché tocca il foglio e premi **Salva Z corrente**
-  (es. `-4.777`). Il valore resta salvato lato server tra una sessione e l'altra.
+- **Zero foglio**: default **Z = 0** (la macro `HOME_PLOTTER` imposta già Z=0 sul foglio dopo l'homing).
+  Se serve, abbassa la penna col jog Z finché tocca il foglio e premi **Salva Z corrente**;
+  il valore resta salvato lato server (`data/settings.json`). Se avevi salvato un valore vecchio
+  (es. `-4.777`) riportalo a 0 da ⚙ o con **Set Z=0**.
   In alternativa **Set Z=0 (G92)** rende Z=0 la posizione attuale (lo zero foglio diventa 0, valido fino al prossimo G28).
 - **Console G-code** per comandi manuali.
 
 ### Disegno 2D + layer
-- Strumenti: selezione/spostamento, linea, rettangolo, cerchio, polilinea, poligono, **casella di testo**.
-- **Snap** alla griglia (0,5 – 10 mm), Alt = disattiva snap temporaneamente.
+- Strumenti CAD (primitive del CAD del main, adattate al plotter: niente profondità né grezzo):
+  | Tasto | Strumento | Varianti (premi di nuovo il tasto o usa la barra varianti) |
+  |---|---|---|
+  | `V` | Seleziona / sposta | click, Shift+click = aggiungi, trascina = selezione a box |
+  | `I` | Punto (marker) | la penna fa un tocco |
+  | `L` | Linea 2 punti | si concatena dall'ultimo punto, Esc per finire |
+  | `R` | Rettangolo | 2 vertici opposti · centro + vertice · 3 punti (anche ruotato) |
+  | `C` | Cerchio | centro + raggio · 2 punti (diametro) · 3 punti |
+  | `A` | Arco | 3 punti (inizio, intermedio, fine) · centro-inizio-fine |
+  | `N` | Poligono regolare | centro + vertice, n° lati nel pannello |
+  | `P` | Polilinea / poligono | click multipli, doppio click/Invio = fine, click sul 1° punto = chiudi |
+  | `S` | Spline (Catmull-Rom) | click multipli, doppio click/Invio = fine, click sul 1° punto = chiudi |
+  | `T` | Casella di testo | font Hershey, vedi sotto |
+  Ogni strumento può essere usato a click successivi; quelli a 2 punti anche trascinando.
+- **Snap** alla griglia (0,5 – 10 mm, default 1 mm) e **snap agli oggetti** (estremi, punti medi, centri, punti; origine):
+  il cursore mostra un quadratino colorato con l'etichetta. Alt = disattiva snap temporaneamente.
+- **Proprietà** a sinistra: coordinate, dimensioni, raggio, angoli, rotazione, n° lati, vertici di polilinee/spline.
 - Foglio A4 (210×297 mm) con **origine al centro**; il cerchio verde tratteggiato è l'**area
   raggiungibile** della Delta (`print_radius: 132` del printer.cfg).
   ⚠ Gli angoli e i bordi alto/basso dell'A4 sono fuori portata: l'app avvisa quando un tratto esce dal raggio.
 - **Layer**: aggiungi, rinomina (doppio click), colore, visibilità (i layer nascosti non vengono disegnati),
   riordino trascinando (l'ordine della lista = ordine di disegno), elimina, “sposta selezionati nel layer attivo”.
   L'icona ⏸ inserisce una **pausa per cambio penna** prima del layer (`PAUSE`; poi **Riprendi** nell'app).
-- Scorciatoie: `V L R C P G T` strumenti · `Canc` elimina · `Ctrl+Z / Ctrl+Y` annulla/ripeti ·
+- **Esecuzione per layer**: ▶ accanto a un layer = disegna **solo quel layer** (anche se nascosto);
+  spunta le checkbox di più layer e usa **Invia layer selezionati**; **Invia tutti i layer** = tutti i layer visibili.
+- Scorciatoie: `V I L R C A N P S T` strumenti (`G` = poligono chiuso) · `Canc` elimina · `Ctrl+Z / Ctrl+Y` annulla/ripeti ·
   `Ctrl+D` duplica · `Ctrl+A` seleziona tutto · frecce = sposta (Shift = 10 mm) · `F` adatta vista ·
-  `Ctrl+S` salva · rotella = zoom · tasto destro/centrale = pan.
+  `Ctrl+S` salva · rotella = zoom · tasto centrale/destro o **Spazio+trascina** = pan.
 
 ### Casella di testo
 Clicca col tool **T** sul foglio, scrivi nel riquadro a sinistra (Invio = nuova riga). Opzioni:
@@ -97,6 +116,10 @@ DXF non è supportato.
 - Velocità: disegno `F600`, spostamenti `F3000`, discesa `F60`, salita `F180` (tutte configurabili in ⚙).
 - Tratti ordinati per layer e per vicinanza (nearest-neighbour, con inversione dei tratti aperti).
 - **Anteprima G-code**: spostamenti a vuoto tratteggiati in rosso, tratti col colore del layer e numero d'ordine.
+- Ogni layer è marcato `; ---- layer: nome [id=…]`. Con un'esecuzione parziale il G-code contiene comunque
+  `G90`, penna su prima di muoversi, i tratti dei layer scelti e penna su alla fine (la pausa ⏸ del primo layer viene omessa).
+- API: `POST /api/job/start` con `{ "gcode", "name", "mode": "upload"|"stream", "layer_ids": [...] }`;
+  `layer_ids` vuoto/assente = tutti i layer, altrimenti il backend tiene solo le sezioni di quei layer.
 - **Esporta G-code** scarica il file `.gcode`.
 
 ### Invio & disegno

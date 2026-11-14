@@ -6,9 +6,9 @@ const COLORS = ['#22c55e', '#3b82f6', '#ef4444', '#eab308', '#a855f7', '#06b6d4'
 export const newLayer = (i = 0, extra = {}) => ({ id: uid(), name: `Layer ${i + 1}`, color: COLORS[i % COLORS.length], visible: true, pause: false, ...extra })
 
 const DEFAULT_SETTINGS = {
-  sheet_z: -4.777, pen_up: 3, pen_down_extra: 0, feed_draw: 600, feed_travel: 3000, feed_z_down: 60, feed_z_up: 180,
+  sheet_z: 0, pen_up: 3, pen_down_extra: 0, feed_draw: 600, feed_travel: 3000, feed_z_down: 60, feed_z_up: 180,
   offset_x: 0, offset_y: 0, print_radius: 132, home_before: true, home_after: false, send_mode: 'upload',
-  stream_chunk: 20, resume_cmd: 'RESUME_BASE', grid: 1, snap: true,
+  stream_chunk: 20, resume_cmd: 'RESUME_BASE', grid: 1, snap: true, osnap: true,
 }
 
 const blankProject = () => {
@@ -24,6 +24,9 @@ export const useStore = create((set, get) => ({
   fontsVersion: 0,
   focusText: null,
   preview: false,
+  toolOpts: { sides: 6 },         // opzioni strumenti (lati del poligono regolare)
+  layerSel: [],                   // layer spuntati per "Invia layer selezionati"
+  job: null,                      // stato job dal backend
   history: [],
   future: [],
   toast: null,
@@ -33,6 +36,13 @@ export const useStore = create((set, get) => ({
     setTimeout(() => { if (Date.now() - (get().toast?.t || 0) >= 3900) set({ toast: null }) }, 4000)
   },
   setTool: (tool) => set({ tool }),
+  setToolOpts: (patch) => set({ toolOpts: { ...get().toolOpts, ...patch } }),
+  setJob: (job) => set({ job }),
+  toggleLayerSel: (id) => {
+    const cur = get().layerSel
+    set({ layerSel: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] })
+  },
+  setLayerSel: (layerSel) => set({ layerSel }),
   setTextStyle: (patch) => set({ textStyle: { ...get().textStyle, ...patch } }),
   bumpFonts: () => set({ fontsVersion: get().fontsVersion + 1 }),
   setFocusText: (focusText) => set({ focusText }),
@@ -114,7 +124,8 @@ export const useStore = create((set, get) => ({
     if (layers.length <= 1) return get().notify('Serve almeno un layer', 'warn')
     get().snapshot()
     const rest = layers.filter((l) => l.id !== id)
-    set({ layers: rest, shapes: shapes.filter((s) => s.layerId !== id), activeLayerId: activeLayerId === id ? rest[0].id : activeLayerId, selected: [] })
+    set({ layers: rest, shapes: shapes.filter((s) => s.layerId !== id), activeLayerId: activeLayerId === id ? rest[0].id : activeLayerId, selected: [],
+      layerSel: get().layerSel.filter((x) => x !== id) })
   },
   moveLayer: (from, to) => {
     const layers = get().layers.slice()
@@ -127,11 +138,11 @@ export const useStore = create((set, get) => ({
   setActiveLayer: (activeLayerId) => set({ activeLayerId }),
 
   // ---- project
-  newProject: () => set({ ...blankProject(), history: [], future: [] }),
+  newProject: () => set({ ...blankProject(), history: [], future: [], layerSel: [] }),
   loadProject: (p) => {
     const layers = p.layers?.length ? p.layers : [newLayer(0)]
     set({ projectId: p.id, projectName: p.name, layers, shapes: p.shapes || [], activeLayerId: layers[0].id,
-      selected: [], history: [], future: [], dirty: false })
+      selected: [], history: [], future: [], dirty: false, layerSel: [] })
   },
   projectData: () => {
     const { projectId, projectName, layers, shapes } = get()

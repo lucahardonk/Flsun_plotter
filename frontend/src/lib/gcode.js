@@ -32,8 +32,11 @@ function orderPaths(paths, start) {
 /**
  * Restituisce { gcode, paths, travels, stats }.
  * paths: [{layerId,color,pts}] in coordinate foglio (mm), già ordinati come verranno tracciati.
+ * layerIds: se lista non vuota, solo quei layer (anche se nascosti); altrimenti tutti i layer visibili.
+ * Ogni sezione inizia con `; ---- layer: nome [id=...]` (usato dal backend per filtrare per layer).
  */
-export function generateGcode({ layers, shapes, settings: s, name = 'plottercam', optimize = true }) {
+export function generateGcode({ layers, shapes, settings: s, name = 'plottercam', optimize = true, layerIds = null }) {
+  const only = layerIds?.length ? new Set(layerIds) : null
   const zDown = Number(s.sheet_z) - Number(s.pen_down_extra || 0)
   const zUp = Number(s.sheet_z) + Number(s.pen_up)
   const ox = Number(s.offset_x || 0), oy = Number(s.offset_y || 0)
@@ -45,24 +48,27 @@ export function generateGcode({ layers, shapes, settings: s, name = 'plottercam'
 
   L.push(`; PlotterCAM - ${name}`, `; generato ${new Date().toISOString()}`,
     `; zero foglio Z=${f3(s.sheet_z)}  penna giu Z=${f3(zDown)}  penna su Z=${f3(zUp)}`,
+    ...(only ? [`; layer selezionati: ${layers.filter((l) => only.has(l.id)).map((l) => l.name).join(', ')}`] : []),
     'G21', 'G90')
   if (s.home_before) L.push('G28')
   L.push(`G1 Z${f3(zUp)} F${s.feed_travel}`)
 
+  let emitted = 0
   for (const layer of layers) {
-    if (!layer.visible) continue
+    if (only ? !only.has(layer.id) : !layer.visible) continue
     let paths = []
     for (const sh of shapes) {
       if (sh.layerId !== layer.id) continue
       for (const pts of shapeToPolylines(sh)) {
         const clean = pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.02)
-        if (clean.length >= 2) paths.push({ layerId: layer.id, color: layer.color, pts: clean })
+        if (clean.length >= 2 || (sh.type === 'point' && clean.length === 1)) paths.push({ layerId: layer.id, color: layer.color, pts: clean })
       }
     }
     if (!paths.length) continue
     if (optimize) paths = orderPaths(paths, cur)
-    L.push('', `; ---- layer: ${layer.name} (${paths.length} tratti)`)
-    if (layer.pause) L.push(`G1 Z${f3(zUp + 20)} F${s.feed_z_up}`, `M117 Cambio penna: ${layer.name}`, 'PAUSE')
+    L.push('', `; ---- layer: ${layer.name.replace(/[\[\]\n]/g, ' ')} [id=${layer.id}] (${paths.length} tratti)`)
+    // in un'esecuzione parziale la pausa prima del primo layer è superflua (sei già alla macchina)
+    if (layer.pause && !(only && emitted === 0)) L.push(`G1 Z${f3(zUp + 20)} F${s.feed_z_up}`, `M117 Cambio penna: ${layer.name}`, 'PAUSE')
 
     for (const p of paths) {
       const [sx, sy] = p.pts[0]
@@ -74,10 +80,12 @@ export function generateGcode({ layers, shapes, settings: s, name = 'plottercam'
       L.push(`G1 Z${f3(zUp)} F${s.feed_z_up}`)
       penLifts++
       if (R > 0) for (const [x, y] of p.pts) if (Math.hypot(x + ox, y + oy) > R) { outOfReach++; break }
+      if (p.pts.length === 1) { cur = p.pts[0]; allPaths.push(p); continue } // punto: solo tocco della penna
       drawLen += polylineLength(p.pts)
       cur = p.pts[p.pts.length - 1]
       allPaths.push(p)
     }
+    emitted++
   }
 
   L.push('', '; ---- fine', `G1 Z${f3(zUp + 10)} F${s.feed_z_up}`, `G1 X0 Y0 F${s.feed_travel}`)

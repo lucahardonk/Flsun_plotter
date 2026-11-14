@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { Eye, EyeOff, Plus, Trash2, GripVertical, PauseCircle, ArrowDownToLine } from 'lucide-react'
+import { Eye, EyeOff, Plus, Trash2, GripVertical, PauseCircle, ArrowDownToLine, Play } from 'lucide-react'
 import { useStore } from '../store'
+import { runLayers } from '../lib/jobRunner'
 
-export default function LayerPanel() {
-  const { layers, shapes, activeLayerId, setActiveLayer, addLayer, updateLayer, removeLayer, moveLayer, selected, selectedToLayer } = useStore()
+export default function LayerPanel({ canRun = true }) {
+  const { layers, shapes, activeLayerId, setActiveLayer, addLayer, updateLayer, removeLayer, moveLayer, selected, selectedToLayer, layerSel, toggleLayerSel, job } = useStore()
+  const busy = job && ['running', 'paused'].includes(job.state)
   const [editing, setEditing] = useState(null)
   const [dragIdx, setDragIdx] = useState(null)
   const [overIdx, setOverIdx] = useState(null)
@@ -27,6 +29,8 @@ export default function LayerPanel() {
               onClick={() => setActiveLayer(l.id)}
               className={`group flex items-center gap-1.5 rounded-md border px-1.5 py-1 text-sm ${l.id === activeLayerId ? 'border-accent/60 bg-accent/10' : 'border-line bg-bg-card'} ${overIdx === i && dragIdx !== i ? 'ring-1 ring-blue-500' : ''}`}>
               <GripVertical size={14} className="cursor-grab text-gray-600" />
+              <input type="checkbox" checked={layerSel.includes(l.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggleLayerSel(l.id)}
+                className="h-3.5 w-3.5 cursor-pointer accent-green-500" title="Seleziona per 'Invia layer selezionati'" />
               <input type="color" value={l.color} onClick={(e) => e.stopPropagation()} onChange={(e) => updateLayer(l.id, { color: e.target.value })}
                 className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent p-0" title="Colore anteprima" />
               {editing === l.id ? (
@@ -37,6 +41,9 @@ export default function LayerPanel() {
                 <span className="flex-1 truncate" onDoubleClick={() => setEditing(l.id)} title="Doppio click per rinominare">{l.name}</span>
               )}
               <span className="text-[10px] text-gray-500">{count}</span>
+              <button title={busy ? 'Job in corso' : !canRun ? 'Macchina non pronta' : `Esegui solo "${l.name}"`} disabled={!count || busy || !canRun}
+                onClick={(e) => { e.stopPropagation(); runLayers([l.id]) }}
+                className="text-accent hover:text-accent-light disabled:cursor-not-allowed disabled:text-gray-700"><Play size={14} /></button>
               <button title="Pausa per cambio penna prima di questo layer" onClick={(e) => { e.stopPropagation(); updateLayer(l.id, { pause: !l.pause }) }}
                 className={l.pause ? 'text-amber-400' : 'text-gray-600 hover:text-gray-300'}><PauseCircle size={15} /></button>
               <button title={l.visible ? 'Nascondi (escluso dal G-code)' : 'Mostra'} onClick={(e) => { e.stopPropagation(); updateLayer(l.id, { visible: !l.visible }) }}

@@ -80,7 +80,7 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <Toolbar />
         <aside className="flex w-64 flex-col overflow-y-auto border-r border-line bg-bg-panel">
-          <LayerPanel />
+          <LayerPanel canRun={status?.klippy_state === 'ready'} />
           <PropertiesPanel />
         </aside>
         <main className="min-w-0 flex-1"><PlotCanvas plan={plan} machinePos={status?.position} /></main>
