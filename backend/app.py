@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import image_proc
+from dxf_proc import dxf_to_svg
 
 log = logging.getLogger("plottercam")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -502,6 +503,40 @@ async def image_vectorize(file: UploadFile = File(...), params: Optional[str] = 
     log.info("vettorizzato %s: %dx%d px → %.1fx%.1f mm, %d path", file.filename, img.width, img.height,
              w_mm, h_mm, out["paths_count"])
     return out
+
+
+# ---- import DXF (ezdxf → SVG)
+def _opt_float(v: Optional[str], name: str) -> Optional[float]:
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        f = float(v)
+    except ValueError:
+        raise HTTPException(400, f"{name} non valido")
+    if f <= 0:
+        raise HTTPException(400, f"{name} deve essere > 0")
+    return f
+
+
+@app.post("/api/dxf/convert")
+async def convert_dxf(file: UploadFile = File(...), target_width_mm: Optional[str] = Form(None),
+                      target_height_mm: Optional[str] = Form(None)):
+    """DXF → SVG (Y verso il basso, width/height in mm; una dimensione mancante = aspect ratio)."""
+    if not (file.filename or "").lower().endswith(".dxf"):
+        raise HTTPException(400, "Solo file .dxf supportati")
+    tw = _opt_float(target_width_mm, "target_width_mm")
+    th = _opt_float(target_height_mm, "target_height_mm")
+    data = await file.read()
+    try:
+        result = await run_in_threadpool(dxf_to_svg, data, tw, th)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        log.exception("conversione DXF fallita")
+        raise HTTPException(500, f"Errore conversione DXF: {e}")
+    log.info("DXF %s: %d entità, %.1fx%.1f mm", file.filename, result["entity_count"],
+             result["width_mm"], result["height_mm"])
+    return result
 
 
 # ---- frontend statico (SPA)

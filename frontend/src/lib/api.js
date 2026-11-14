@@ -58,6 +58,15 @@ api.vectorizeImage = (file, params, targetWidthMm, targetHeightMm) => {
   return postForm('/image/vectorize', fd)
 }
 
+/** DXF → { svg, width_mm, height_mm, entity_count, layer_colors, skipped }. Una dimensione vuota = mantiene le proporzioni. */
+api.convertDxf = (file, targetWidthMm, targetHeightMm) => {
+  const fd = new FormData()
+  fd.append('file', file)
+  if (targetWidthMm) fd.append('target_width_mm', targetWidthMm)
+  if (targetHeightMm) fd.append('target_height_mm', targetHeightMm)
+  return postForm('/dxf/convert', fd)
+}
+
 export function downloadText(text, filename) {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { FilePlus, FolderOpen, Save, ImageUp, Image as ImageIcon, Download, Settings, PenTool, FileJson } from 'lucide-react'
+import { FilePlus, FolderOpen, Save, ImageUp, Image as ImageIcon, DraftingCompass, Download, Settings, PenTool, FileJson } from 'lucide-react'
 import { useStore } from './store'
 import { api, downloadText } from './lib/api'
 import { generateGcode } from './lib/gcode'
@@ -12,6 +12,7 @@ import MachinePanel from './components/MachinePanel'
 import JobPanel from './components/JobPanel'
 import SvgImportModal from './components/SvgImportModal'
 import ImageImportModal from './components/ImageImportModal'
+import DxfImportModal from './components/DxfImportModal'
 import ProjectsModal from './components/ProjectsModal'
 import SettingsModal from './components/SettingsModal'
 import { Btn } from './components/ui'
@@ -74,6 +75,7 @@ export default function App() {
         <div className="ml-auto flex gap-1.5">
           <Btn onClick={() => setModal('svg')}><ImageUp size={15} /> Importa SVG</Btn>
           <Btn onClick={() => setModal('image')} title="PNG / JPG / BMP / TIFF / PDF → filtri → vettorizza"><ImageIcon size={15} /> Import Immagine</Btn>
+          <Btn onClick={() => setModal('dxf')} title="DXF (AutoCAD/LibreCAD/FreeCAD…) → SVG → nuovo layer"><DraftingCompass size={15} /> Import DXF</Btn>
           <Btn onClick={() => downloadText(plan.gcode, `${fileBase}.gcode`)} disabled={!plan.paths.length}><Download size={15} /> Esporta G-code</Btn>
           <Btn variant="ghost" title="Impostazioni" onClick={() => setModal('settings')}><Settings size={17} /></Btn>
         </div>
@@ -94,6 +96,7 @@ export default function App() {
 
       {modal === 'svg' && <SvgImportModal onClose={() => setModal(null)} />}
       {modal === 'image' && <ImageImportModal onClose={() => setModal(null)} onSwitchToSvg={() => setModal('svg')} />}
+      {modal === 'dxf' && <DxfImportModal onClose={() => setModal(null)} onSwitchToSvg={() => setModal('svg')} onSwitchToImage={() => setModal('image')} />}
       {modal === 'projects' && <ProjectsModal onClose={() => setModal(null)} />}
       {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} onSave={saveSettings} />}
 
