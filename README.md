@@ -6,7 +6,7 @@ convertita in pen plotter** (Klipper + Moonraker), **senza aprire Mainsail**.
 è sempre un **foglio A4** e non ci sono materiale grezzo né percorsi utensile 3D.
 
 ```
-plotter/
+Flsun_plotter/
 ├── backend/            FastAPI: progetti, impostazioni, proxy Moonraker, invio job
 ├── frontend/           React + Vite + Tailwind (canvas 2D, layer, SVG, macchina)
 │   └── scripts/build_fonts.py   rigenera i font a tratto singolo
@@ -18,7 +18,7 @@ plotter/
 ## Avvio rapido (Docker)
 
 ```bash
-cd plotter
+cd Flsun_plotter
 cp .env.example .env          # opzionale: cambia MOONRAKER_URL / porta
 docker compose up -d --build
 ```
@@ -31,16 +31,16 @@ Apri **http://localhost:3000** (oppure `http://<ip-del-pc>:3000`).
 | `MOONRAKER_API_KEY` | vuoto | Solo se Moonraker richiede autenticazione |
 | `PORT` | `3000` | Porta sull'host |
 
-I progetti e le impostazioni vengono salvati in `plotter/data/` (volume Docker).
+I progetti e le impostazioni vengono salvati in `data/` (volume Docker).
 
 ### Sviluppo senza Docker
 
 ```bash
 # backend
-cd plotter/backend && pip install -r requirements.txt
+cd backend && pip install -r requirements.txt
 MOONRAKER_URL=http://flsun.home python3 app.py        # → :3000
 # frontend (hot reload, proxy /api → :3000)
-cd plotter/frontend && npm install && npm run dev     # → :5174
+cd frontend && npm install && npm run dev     # → :5174
 ```
 
 ## Funzioni
