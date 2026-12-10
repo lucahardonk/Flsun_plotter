@@ -1,144 +1,144 @@
-# PlotterCAM · FLSUN Super Racer (pen plotter)
+# FLSUN Pen Plotter (PlotterCAM)
 
-Web app (Docker) per disegnare, importare SVG e mandare in stampa i disegni sulla **FLSUN Super Racer
-convertita in pen plotter** (Klipper + Moonraker), **senza aprire Mainsail**.
-È un adattamento di CNC_V3 (stesso stack: FastAPI + React/Vite/Tailwind, tema scuro), ma qui il pezzo
-è sempre un **foglio A4** e non ci sono materiale grezzo né percorsi utensile 3D.
+My old FLSUN Super Racer delta 3D printer, converted into a pen plotter, with a web app to draw, import images, SVG or DXF files and send them to the machine.
+
+![Type: Personal experiment](https://img.shields.io/badge/Type-Personal%20experiment-blue)
+![Status: Working prototype](https://img.shields.io/badge/Status-Working%20prototype-orange)
+![Category: Embedded](https://img.shields.io/badge/Category-Embedded-purple)
+![Klipper](https://img.shields.io/badge/Klipper-Moonraker-B12F35)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React + Vite + Tailwind](https://img.shields.io/badge/React-Vite%20%2B%20Tailwind-61DAFB?logo=react&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+
+![FLSUN Pen Plotter poster: the delta printer with a pen, and drawings of a world map and the HH logo](project_poster.png)
+
+## 📚 Contents
+
+- [Project Description](#project-description)
+- [How it works](#operation)
+- [Technology and engineering decisions](#technology)
+- [Project structure](#structure)
+- [File guide](#files)
+- [Installation and setup](#setup)
+- [Project photos](#photos)
+- [Authors and contributions](#authors)
+- [Future work](#future)
+
+<a id="project-description"></a>
+## 🎯 Project Description
+
+This was a fun "one-day try". After moving to a better 3D printer, my FLSUN Super Racer was sadly sitting in a corner, so I decided to make it useful again: drawing technical reports, CAD files, or anything really, with a pen.
+
+The printer already ran **Klipper** with my earlier modifications, so turning it into a plotter was fairly straightforward. On top of it I developed a **web GUI** where you can draw or import images and preview the result before sending it to the machine.
+
+What I learned: how the **SVG format** really works, and how hard it is to convert a raster image into clean SVG paths.
+
+<a id="operation"></a>
+## ⚙️ How It Works
+
+1. **Open the web app** (`http://<pc-ip>:3000`). It shows an A4 sheet with the origin at the centre and a dashed green circle: the area the delta can actually reach (`print_radius: 132`). The app warns when a stroke goes outside it.
+2. **Create the drawing:**
+   - draw with 2D CAD tools: point, line, rectangle, circle, arc, regular polygon, polyline, spline and text, with grid and object snapping;
+   - write text with **14 single-stroke fonts** (Hershey, EMS…), designed for a pen rather than filled letters;
+   - **import SVG** (outlines only, one layer per colour), **DXF**, or **images and PDFs**, which are vectorised on the server.
+3. **Organise layers:** each layer has a colour and an order, and can include a **pause to change pen** before it. You can send one layer, a selection or all of them.
+4. **Preview the G-code:** travel moves are dashed in red, strokes are drawn in the layer colour with their order number.
+5. **Plot:** the file is uploaded to Moonraker and started as a normal print, with progress, pause/resume and stop. The machine panel also offers homing, pen up/down, XY/Z jogging, sheet-zero setting, emergency stop and a G-code console.
+
+The generated G-code has no extrusion: **pen down** = sheet zero − extra pressure, **pen up** = sheet zero + lift (3 mm by default). Default speeds: drawing `F600`, travel `F3000`.
+
+<a id="technology"></a>
+## 🛠️ Technology and Engineering Decisions
+
+| Technology or component | Role in this build | What I personally did |
+| --- | --- | --- |
+| FLSUN Super Racer (delta) + Klipper | Motion platform | Reused my already-modified printer, mounted a pen and adapted the Klipper config (e.g. `minimum_z_position` below the sheet) |
+| Moonraker API | Remote control of Klipper | Upload + print, status, jog, homing, emergency stop, firmware restart from the app |
+| FastAPI (Python) | Backend: projects, settings, Moonraker proxy, job sending | Wrote the API and the per-layer job filtering |
+| React + Vite + Tailwind | 2D CAD canvas, layers, machine panel | Adapted the stack and the CAD tools from my CNC_V3 web app to an A4 sheet |
+| Pillow + potrace, `pdf2image` | Image/PDF → bitmap → SVG | Built the vectorisation pipeline with brightness, contrast, blur, threshold and edge options |
+| `ezdxf` | DXF → SVG | Exploded blocks, approximated curves with segments and grouped by colour |
+| Hershey / EMS fonts | Single-stroke text | Generated the font data with `scripts/build_fonts.py` |
+| Docker Compose | Deployment | One container on port 3000, projects and settings in a `data/` volume |
+
+### 🔍 Engineering Spotlight: From pixels to pen strokes
+
+**Why I used it:** a pen can only follow lines. A photo or a scanned drawing is a grid of pixels, so it must first become **vector paths**, and each path must then become pen-down / pen-up moves in a sensible order.
+
+**Implementation:**
+- [`backend/image_proc.py`](backend/image_proc.py) prepares the image (brightness, contrast, blur, invert, edge detection, threshold, dilation) and vectorises it with **potrace** into SVG. PDFs are rasterised first.
+- [`backend/dxf_proc.py`](backend/dxf_proc.py) turns DXF drawings into the same SVG format.
+- In the frontend, SVG outlines are flattened into strokes (fills are ignored) and sorted per layer with a **nearest-neighbour** order, reversing open strokes when that shortens the travel.
+- This is exactly the hard part mentioned above: the threshold and cleanup settings decide whether the result is a clean drawing or a cloud of tiny strokes.
+
+<a id="structure"></a>
+## 🔧 Project Structure
 
 ```
-Flsun_plotter/
-├── backend/            FastAPI: progetti, impostazioni, proxy Moonraker, invio job
-├── frontend/           React + Vite + Tailwind (canvas 2D, layer, SVG, macchina)
-│   └── scripts/build_fonts.py   rigenera i font a tratto singolo
-├── Dockerfile
-├── docker-compose.yml
-└── .env.example
+Browser (React canvas: CAD tools, layers, preview)
+   │  REST /api
+   ▼
+FastAPI backend (Docker, port 3000)
+   ├── projects / settings ──▶ data/ (volume)
+   ├── image / PDF ──▶ Pillow + potrace ──▶ SVG ─┐
+   ├── DXF ──▶ ezdxf ──▶ SVG ────────────────────┴─▶ canvas layers ──▶ G-code
+   └── job start / machine commands
+          │  HTTP
+          ▼
+Moonraker ──▶ Klipper ──▶ FLSUN Super Racer with pen
 ```
 
-## Avvio rapido (Docker)
+<a id="files"></a>
+## 📁 File Guide
 
-```bash
-cd Flsun_plotter
-cp .env.example .env          # opzionale: cambia MOONRAKER_URL / porta
-docker compose up -d --build
-```
+| File or folder | Why open it? |
+| --- | --- |
+| [`backend/app.py`](backend/app.py) | API: settings, projects, Moonraker proxy, job start/stop/resume, image and DXF endpoints |
+| [`backend/image_proc.py`](backend/image_proc.py) | Image/PDF → SVG vectorisation pipeline |
+| [`backend/dxf_proc.py`](backend/dxf_proc.py) | DXF → SVG converter |
+| [`frontend/src/`](frontend/src) | React app: canvas, CAD tools, layers, G-code generation, machine panel |
+| [`frontend/scripts/build_fonts.py`](frontend/scripts/build_fonts.py) | Regenerates the single-stroke fonts |
+| [`docker-compose.yml`](docker-compose.yml), [`Dockerfile`](Dockerfile) | Container build and run |
+| [`.env.example`](.env.example) | `MOONRAKER_URL`, `MOONRAKER_API_KEY`, `PORT` |
+| `media/` | Photos of plotted drawings |
+| `project_poster.png` | Project poster |
 
-Apri **http://localhost:3000** (oppure `http://<ip-del-pc>:3000`).
+<a id="setup"></a>
+## 🚀 Installation and Setup
 
-| Variabile | Default | Note |
-|---|---|---|
-| `MOONRAKER_URL` | `http://flsun.home` | Se `flsun.home` non viene risolto dentro al container usa l'IP, es. `http://192.168.1.132` (oppure `extra_hosts` in `docker-compose.yml`) |
-| `MOONRAKER_API_KEY` | vuoto | Solo se Moonraker richiede autenticazione |
-| `PORT` | `3000` | Porta sull'host |
+**Requirements:** a printer running Klipper + Moonraker with a pen mounted instead of the hotend, and Docker with Docker Compose on a PC in the same network.
 
-I progetti e le impostazioni vengono salvati in `data/` (volume Docker).
+1. **Prepare:** in `printer.cfg`, set `minimum_z_position` below the sheet zero (e.g. `-5`), otherwise Klipper refuses to lower the pen. An `ADC out of range` error on the disconnected hotend thermistor also shuts Klipper down and must be fixed first.
+2. **Configure:**
+   ```bash
+   git clone https://github.com/lucahardonk/Flsun_plotter.git
+   cd Flsun_plotter
+   cp .env.example .env     # set MOONRAKER_URL (use the IP if the .home name doesn't resolve in the container)
+   ```
+3. **Run:** `docker compose up -d --build`, then open `http://localhost:3000`.
+4. **Verify:** the machine panel shows Klipper as **ready**. Press **Home**, put a sheet in the centre, draw a circle and send it: the pen should trace it inside the green reachable area.
 
-### Sviluppo senza Docker
+For development without Docker: `cd backend && pip install -r requirements.txt && python3 app.py` (port 3000) and `cd frontend && npm install && npm run dev` (port 5174, proxies `/api`).
 
-```bash
-# backend
-cd backend && pip install -r requirements.txt
-MOONRAKER_URL=http://flsun.home python3 app.py        # → :3000
-# frontend (hot reload, proxy /api → :3000)
-cd frontend && npm install && npm run dev     # → :5174
-```
+<a id="photos"></a>
+## 🖼️ Project Photos
 
-## Funzioni
+![World map drawn with a pen by the plotter](media/plot_world_map.jpg)
 
-### Pannello macchina (colonna destra)
-- **Stato Klipper** (ready / shutdown / error) con messaggio d'errore, posizione X/Y/Z e stato di homing.
-  Se Klipper è in errore compaiono i pulsanti **Firmware restart** e **Restart**.
-- **Homing** (`G28`), **Centro** foglio, **Penna su/giù**, **Motori off** (`M84`), **Emergenza** (`M112`).
-- **Jog XY** (0,1 / 1 / 10 / 50 mm) e **jog Z** (0,01 / 0,1 / 1 / 10 mm).
-- **Zero foglio**: default **Z = 0** (la macro `HOME_PLOTTER` imposta già Z=0 sul foglio dopo l'homing).
-  Se serve, abbassa la penna col jog Z finché tocca il foglio e premi **Salva Z corrente**;
-  il valore resta salvato lato server (`data/settings.json`). Se avevi salvato un valore vecchio
-  (es. `-4.777`) riportalo a 0 da ⚙ o con **Set Z=0**.
-  In alternativa **Set Z=0 (G92)** rende Z=0 la posizione attuale (lo zero foglio diventa 0, valido fino al prossimo G28).
-- **Console G-code** per comandi manuali.
+*A world map plotted from a vector file: thin coastlines and borders show how precise the delta is, even with a pen.*
 
-### Disegno 2D + layer
-- Strumenti CAD (primitive del CAD del main, adattate al plotter: niente profondità né grezzo):
-  | Tasto | Strumento | Varianti (premi di nuovo il tasto o usa la barra varianti) |
-  |---|---|---|
-  | `V` | Seleziona / sposta | click, Shift+click = aggiungi, trascina = selezione a box |
-  | `I` | Punto (marker) | la penna fa un tocco |
-  | `L` | Linea 2 punti | si concatena dall'ultimo punto, Esc per finire |
-  | `R` | Rettangolo | 2 vertici opposti · centro + vertice · 3 punti (anche ruotato) |
-  | `C` | Cerchio | centro + raggio · 2 punti (diametro) · 3 punti |
-  | `A` | Arco | 3 punti (inizio, intermedio, fine) · centro-inizio-fine |
-  | `N` | Poligono regolare | centro + vertice, n° lati nel pannello |
-  | `P` | Polilinea / poligono | click multipli, doppio click/Invio = fine, click sul 1° punto = chiudi |
-  | `S` | Spline (Catmull-Rom) | click multipli, doppio click/Invio = fine, click sul 1° punto = chiudi |
-  | `T` | Casella di testo | font Hershey, vedi sotto |
-  Ogni strumento può essere usato a click successivi; quelli a 2 punti anche trascinando.
-- **Snap** alla griglia (0,5 – 10 mm, default 1 mm) e **snap agli oggetti** (estremi, punti medi, centri, punti; origine):
-  il cursore mostra un quadratino colorato con l'etichetta. Alt = disattiva snap temporaneamente.
-- **Proprietà** a sinistra: coordinate, dimensioni, raggio, angoli, rotazione, n° lati, vertici di polilinee/spline.
-- Foglio A4 (210×297 mm) con **origine al centro**; il cerchio verde tratteggiato è l'**area
-  raggiungibile** della Delta (`print_radius: 132` del printer.cfg).
-  ⚠ Gli angoli e i bordi alto/basso dell'A4 sono fuori portata: l'app avvisa quando un tratto esce dal raggio.
-- **Layer**: aggiungi, rinomina (doppio click), colore, visibilità (i layer nascosti non vengono disegnati),
-  riordino trascinando (l'ordine della lista = ordine di disegno), elimina, “sposta selezionati nel layer attivo”.
-  L'icona ⏸ inserisce una **pausa per cambio penna** prima del layer (`PAUSE`; poi **Riprendi** nell'app).
-- **Esecuzione per layer**: ▶ accanto a un layer = disegna **solo quel layer** (anche se nascosto);
-  spunta le checkbox di più layer e usa **Invia layer selezionati**; **Invia tutti i layer** = tutti i layer visibili.
-- Scorciatoie: `V I L R C A N P S T` strumenti (`G` = poligono chiuso) · `Canc` elimina · `Ctrl+Z / Ctrl+Y` annulla/ripeti ·
-  `Ctrl+D` duplica · `Ctrl+A` seleziona tutto · frecce = sposta (Shift = 10 mm) · `F` adatta vista ·
-  `Ctrl+S` salva · rotella = zoom · tasto centrale/destro o **Spazio+trascina** = pan.
+![HH logo outline drawn by the plotter on paper](media/plot_hh_logo.jpg)
 
-### Casella di testo
-Clicca col tool **T** sul foglio, scrivi nel riquadro a sinistra (Invio = nuova riga). Opzioni:
-- **14 font a tratto singolo** pensati per la penna (Hershey Sans/Serif/Script/Gothic, EMS Allure, Readability, Tech, …)
-  più un font interno semplice; lettere accentate supportate.
-- **Altezza** (mm, altezza delle maiuscole), **grassetto** (passate multiple sfalsate, spessore regolabile),
-  **corsivo** (inclinazione regolabile in gradi), allineamento **sinistra / centro / destra**,
-  **interlinea**, **spaziatura** tra le lettere, **rotazione**.
-- **Punto di ancoraggio** (griglia 3×3): quale punto della casella sta sulle coordinate X/Y.
-- **Posiziona sul foglio** (griglia 3×3 + margine): allinea la casella ai punti chiave dell'A4
-  (angoli, centri dei lati, centro).
-- Lo stile usato viene ricordato per le caselle successive.
+*The HH logo plotted as an outline, the same logo I cut with my CNC.*
 
-### Progetti
-Salva / apri / elimina progetti (lista ordinata per ultima modifica), esporta e importa il progetto in JSON.
+<a id="authors"></a>
+## 👤 Authors and Contributions
 
-### Import SVG → G-code
-**Importa SVG**: si tracciano solo i **contorni** (stroke e bordi dei riempimenti, fill ignorato);
-ogni colore diventa un **layer separato**. Imposti larghezza/altezza in mm (proporzioni bloccabili),
-centro, “Adatta ad A4”, tolleranza di semplificazione e quali colori importare.
-Gestisce path (curve, archi, trasformazioni), line, polyline, polygon, rect, circle, ellipse.
-Testo SVG non convertito, `<use>` e immagini raster non sono supportati (in Inkscape: *Oggetto → Percorso*).
-DXF non è supportato.
+- **Luca Hardonk** converted the printer, configured Klipper and built the PlotterCAM web app (adapted from his CNC_V3 web app).
+- The single-stroke fonts come from the Hershey fonts and EMS/OFL fonts of the [`hersheytext`](https://www.npmjs.com/package/hersheytext) package (see `frontend/src/lib/fonts/LICENSE.md`).
 
-### G-code generato
-- `G21` + `G90` (assoluto), opzionalmente `G28` a inizio/fine. Nessun comando E (niente estrusore).
-- Penna giù = `zero foglio − pressione extra`, penna su = `zero foglio + alzata` (default 3 mm).
-- Velocità: disegno `F600`, spostamenti `F3000`, discesa `F60`, salita `F180` (tutte configurabili in ⚙).
-- Tratti ordinati per layer e per vicinanza (nearest-neighbour, con inversione dei tratti aperti).
-- **Anteprima G-code**: spostamenti a vuoto tratteggiati in rosso, tratti col colore del layer e numero d'ordine.
-- Ogni layer è marcato `; ---- layer: nome [id=…]`. Con un'esecuzione parziale il G-code contiene comunque
-  `G90`, penna su prima di muoversi, i tratti dei layer scelti e penna su alla fine (la pausa ⏸ del primo layer viene omessa).
-- API: `POST /api/job/start` con `{ "gcode", "name", "mode": "upload"|"stream", "layer_ids": [...] }`;
-  `layer_ids` vuoto/assente = tutti i layer, altrimenti il backend tiene solo le sezioni di quei layer.
-- **Esporta G-code** scarica il file `.gcode`.
+<a id="future"></a>
+## 🔭 Future Work
 
-### Invio & disegno
-- **Upload + Print** (default, consigliato): il file viene caricato su Moonraker in `gcodes/plottercam/`
-  e avviato con `print/start`. Progresso dal `virtual_sdcard`, Stop = `CANCEL_PRINT`
-  (la tua macro fa anche `G28` a fine annullamento), supporta pausa/ripresa.
-- **Stream a blocchi**: invia N righe alla volta via `/printer/gcode/script` (progress = righe inviate).
-- Il comando di ripresa di default è `RESUME_BASE`, perché il `RESUME` del tuo printer.cfg
-  non fa nulla se il sensore filamento non rileva filamento.
-
-## Note sulla macchina
-- La Delta usa coordinate cartesiane con origine al centro del piano: X0 Y0 = centro foglio
-  (correggibile con *offset centro foglio* nelle impostazioni).
-- `minimum_z_position` nel printer.cfg deve essere sotto lo zero foglio (es. `-5` o `-10`),
-  altrimenti Klipper rifiuta la discesa della penna.
-- L'errore `ADC out of range` sull'estrusore (sensore scollegato) mette Klipper in shutdown anche se
-  il plotter non usa l'hotend: va risolto nel printer.cfg / collegando un termistore, poi *Firmware restart*.
-
-## Font
-I font a tratto singolo sono in `frontend/src/lib/fonts/` (vedi `LICENSE.md` lì dentro: Hershey + EMS/OFL,
-dal pacchetto npm `hersheytext`). Per rigenerarli:
-`npm pack hersheytext && tar xzf hersheytext-*.tgz && python3 scripts/build_fonts.py package/svg_fonts`.
+- **What I'd add:** I recently discovered that there are **local models that turn any picture into SVG**. I want to try one, running on my small AI PC, in place of the current threshold + potrace pipeline.
+- **What I'd do differently:** the delta can't reach the corners and the top/bottom edges of an A4 sheet. A smaller default sheet area, or automatic scaling into the reachable circle, would avoid strokes that can't be drawn.
