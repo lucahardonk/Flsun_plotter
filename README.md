@@ -10,7 +10,7 @@ My old FLSUN Super Racer delta 3D printer, converted into a pen plotter, with a 
 ![React + Vite + Tailwind](https://img.shields.io/badge/React-Vite%20%2B%20Tailwind-61DAFB?logo=react&logoColor=black)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 
-![FLSUN Pen Plotter poster: the delta printer with a pen, and drawings of a world map and the HH logo](project_poster.png)
+![FLSUN Pen Plotter poster: the delta printer with a pen, and drawings of a world map and the HI (Hardonk Industries) logo](project_poster.png)
 
 ## 📚 Contents
 
@@ -127,9 +127,9 @@ For development without Docker: `cd backend && pip install -r requirements.txt &
 
 *A world map plotted from a vector file: thin coastlines and borders show how precise the delta is, even with a pen.*
 
-![HH logo outline drawn by the plotter on paper](media/plot_hh_logo.jpg)
+![HI (Hardonk Industries) logo outline drawn by the plotter on paper](media/plot_hi_logo.jpg)
 
-*The HH logo plotted as an outline, the same logo I cut with my CNC.*
+*The HI (Hardonk Industries) logo plotted as an outline, the same logo I cut with my CNC.*
 
 <a id="authors"></a>
 ## 👤 Authors and Contributions
